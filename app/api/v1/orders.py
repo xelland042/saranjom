@@ -31,8 +31,8 @@ def _manager(session, current) -> OrderManager:
     return OrderManager(session, tenant, user.id)
 
 
-async def _order(m: OrderManager, order_id: int) -> SalesOrder:
-    order = await m.get(order_id)
+async def _order(m: OrderManager, order_id: int, lock: bool = False) -> SalesOrder:
+    order = await m.get(order_id, lock)
     if order is None:  # also when it belongs to another company
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Order not found")
     return order
@@ -192,7 +192,7 @@ async def replace_order(
     order_id: int, data: OrderIn, session: SessionDep, current: CurrentUser
 ):
     m = _manager(session, current)
-    order = await m.replace(await _order(m, order_id), data)
+    order = await m.replace(await _order(m, order_id, lock=True), data)
     _log(session, current, order, "updated")
     return await _out(m, order)
 
@@ -200,7 +200,7 @@ async def replace_order(
 @router.post("/orders/{order_id}/confirm", response_model=OrderOut)
 async def confirm_order(order_id: int, session: SessionDep, current: CurrentUser):
     m = _manager(session, current)
-    order = await _order(m, order_id)
+    order = await _order(m, order_id, lock=True)
     negative = await m.confirm(order)
     _log(session, current, order, "confirmed")
     out = await _out(m, order, negative)
@@ -214,7 +214,7 @@ async def confirm_order(order_id: int, session: SessionDep, current: CurrentUser
 @router.post("/orders/{order_id}/cancel", response_model=OrderOut)
 async def cancel_order(order_id: int, session: SessionDep, current: CurrentUser):
     m = _manager(session, current)
-    order = await _order(m, order_id)
+    order = await _order(m, order_id, lock=True)
     if order.status != "cancelled":
         await m.cancel(order)
         _log(session, current, order, "cancelled")

@@ -319,6 +319,32 @@ class StockApiTest(unittest.IsolatedAsyncioTestCase):
         stock = await self._stock(warehouse_id=self.main["id"])
         self.assertEqual(stock["Un 50 kg"]["total"], "2.000")
 
+    async def test_a_count_sent_twice_at_once_is_posted_once(self):
+        # a double click: both used to read 10 and write off 3 each, leaving 4
+        await self._doc("receipt", [(self.flour, "10")])
+        expected = 10
+        for _ in range(3):  # 10 -> 7 -> 4 -> 1
+            counted = expected - 3
+            body = {
+                "warehouse_id": self.main["id"],
+                "lines": [
+                    {
+                        "product_id": self.flour["id"],
+                        "expected": str(expected),
+                        "counted": str(counted),
+                    }
+                ],
+            }
+            first, second = await asyncio.gather(
+                *[self.a.post(f"{API}/stock-counts", json=body) for _ in range(2)]
+            )
+            self.assertEqual(
+                sorted([first.status_code, second.status_code]), [201, 409], second.text
+            )
+            stock = await self._stock(warehouse_id=self.main["id"])
+            self.assertEqual(stock["Un 50 kg"]["total"], f"{counted}.000")
+            expected = counted
+
     async def test_a_count_against_stock_that_moved_is_refused(self):
         await self._doc("receipt", [(self.flour, "10"), (self.sugar, "5")])
         # sold or written off while the person was counting

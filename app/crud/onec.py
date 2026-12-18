@@ -22,6 +22,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core import clock
 from app.core.errors import InvalidField
+from app.core.text import printable
 from app.models import (
     Customer,
     OrderLine,
@@ -201,7 +202,7 @@ class OneCExport:
     def _add(parent, name: str, text=None) -> ET.Element:
         el = ET.SubElement(parent, name)
         if text is not None:
-            el.text = str(text)
+            el.text = printable(str(text))  # XML can't hold control characters
         return el
 
     # ---- references, written inline the way 1C does ----

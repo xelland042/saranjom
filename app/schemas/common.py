@@ -4,9 +4,16 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints
 
+from app.core.text import printable
+
 
 def blank_to_none(v):
     return None if isinstance(v, str) and not v.strip() else v
+
+
+def no_control(v):
+    # pasted from other programs they come in unseen, and break the Excel and 1C files later
+    return printable(v) if isinstance(v, str) else v
 
 
 def required(v):
@@ -17,13 +24,17 @@ def required(v):
 
 
 Name = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    str,
+    BeforeValidator(no_control),
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
 ]
 
 
 def text(max_length: int):
     return Annotated[
-        str, StringConstraints(strip_whitespace=True, max_length=max_length)
+        str,
+        BeforeValidator(no_control),
+        StringConstraints(strip_whitespace=True, max_length=max_length),
     ]
 
 
