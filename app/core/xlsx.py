@@ -11,6 +11,7 @@ from fastapi import Response
 from openpyxl import Workbook
 
 from app.core import clock
+from app.core.text import printable
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
@@ -111,6 +112,14 @@ def word(table: dict[str, tuple[str, str, str]], key: str, lang: Lang) -> str:
     return table[key][LANGS.index(lang)] if key in table else key
 
 
+def _cell(v):
+    if isinstance(v, Decimal):
+        return float(v)
+    if isinstance(v, str):
+        return printable(v)
+    return v
+
+
 def xlsx(
     filename: str,
     lang: Lang,
@@ -126,7 +135,12 @@ def xlsx(
     for cell in ws[1]:
         cell.font = Font(bold=True)
     for row in rows[:MAX_ROWS]:
-        ws.append([float(v) if isinstance(v, Decimal) else v for v in row])
+        ws.append([_cell(v) for v in row])
+        for cell in ws[ws.max_row]:
+            # openpyxl makes a formula of any text starting with "=": a customer named
+            # =HYPERLINK("http://...?"&B2) would run in the accountant's Excel. Text stays text
+            if cell.data_type == "f":
+                cell.data_type = "s"
     for i, (_, kind, *_rest) in enumerate(columns, start=1):
         letter = get_column_letter(i)
         # wide enough for its header too (bold, hence the extra room)

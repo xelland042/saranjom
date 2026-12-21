@@ -191,12 +191,19 @@ class OrderManager:
             )
         )
 
-    async def get(self, order_id: int) -> SalesOrder | None:
-        return await self.session.scalar(
+    async def get(self, order_id: int, lock: bool = False) -> SalesOrder | None:
+        """lock: for a change of the order (edit, confirm, cancel). Two such requests at once
+        then run one after the other, and the second sees the order as the first left it:
+        otherwise an edit could land on a just-confirmed order, or a confirm undo a cancel.
+        """
+        query = (
             select(SalesOrder)
             .where(SalesOrder.id == order_id)
             .options(selectinload(SalesOrder.lines))
         )
+        if lock:
+            query = query.with_for_update().execution_options(populate_existing=True)
+        return await self.session.scalar(query)
 
     async def create(self, data: OrderIn) -> SalesOrder:
         order = SalesOrder(
@@ -237,10 +244,9 @@ class OrderManager:
         """A draft or a confirmed order: its goods (if taken) go back; it stays in the history.
         Not while returns of it still count: their goods would come back a second time.
         """
-        # waits for a return being saved for this order (ReturnManager.create locks it too)
-        await self.session.execute(
-            select(SalesOrder.id).where(SalesOrder.id == order.id).with_for_update()
-        )
+        # waits for a return being saved for this order (ReturnManager.create locks it too), then
+        # reads the status again: it may have been confirmed, and returned, while we waited
+        await self.session.refresh(order, ["status"], with_for_update=True)
         if order.status == "confirmed" and await self.session.scalar(
             select(func.count()).where(
                 SalesReturn.order_id == order.id, SalesReturn.cancelled_at.is_(None)

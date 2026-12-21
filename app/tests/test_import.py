@@ -10,6 +10,7 @@ from openpyxl import Workbook
 from app.core.database import db_helper
 from app.core.errors import InvalidField
 from app.crud.imports import (
+    MAX_COLUMNS,
     MAX_UNPACKED,
     RowFailed,
     _number,
@@ -115,6 +116,21 @@ class ParsingTest(unittest.TestCase):
         sheet = read_sheet(xlsx(["Nomi", None, "Narx"], ["Un", "x", 100]), "products")
         self.assertEqual(sheet.columns, ["Nomi", "B", "Narx"])
         self.assertEqual(sheet.guess, {"name": 0, "price": 2})
+
+    def test_a_cell_far_to_the_right_is_ignored(self):
+        # each row used to be padded out to column XFD: 16384 cells a row, and a file of a
+        # few KB with 5000 such rows ran the server out of memory
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["Nomi", "Narx"])
+        ws.append(["Un", 100])
+        ws["XFD2"] = "x"
+        out = BytesIO()
+        wb.save(out)
+        sheet = read_sheet(out.getvalue(), "products")
+        self.assertEqual(sheet.columns, ["Nomi", "Narx"])
+        self.assertEqual([r.cells for r in sheet.rows], [["Un", "100"]])
+        self.assertLessEqual(max(len(r.cells) for r in sheet.rows), MAX_COLUMNS)
 
 
 @needs_db

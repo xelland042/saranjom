@@ -1,3 +1,4 @@
+import asyncio
 import random
 import string
 import unittest
@@ -289,6 +290,23 @@ class OrdersApiTest(unittest.IsolatedAsyncioTestCase):
             f"{API}/orders", json={"customer_id": self.customer["id"], "lines": []}
         )
         self.assertEqual(r.status_code, 422)
+
+    async def test_confirm_and_cancel_at_once_end_cancelled(self):
+        # whichever runs first, the order ends cancelled and the stock as it was: a confirm
+        # that read the draft before a cancel committed used to write "confirmed" over it
+        await self._receive("100")
+        for _ in range(5):
+            o = await self._order(quantity="3")
+            url = f"{API}/orders/{o['id']}"
+            confirm, cancel = await asyncio.gather(
+                self.a.post(f"{url}/confirm"), self.a.post(f"{url}/cancel")
+            )
+            self.assertIn(confirm.status_code, (200, 422), confirm.text)
+            self.assertEqual(cancel.status_code, 200, cancel.text)
+            self.assertEqual(
+                (await self._ok(await self.a.get(url)))["status"], "cancelled"
+            )
+        self.assertEqual(Decimal(await self._stock()), 100)
 
 
 if __name__ == "__main__":

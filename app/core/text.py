@@ -44,3 +44,13 @@ def search_key(*parts: str | None) -> str:
 def name_key(name: str) -> str:
     """The search key without legal forms, for spotting the same company typed twice."""
     return " ".join(w for w in search_key(name).split() if w not in _LEGAL_FORMS)
+
+
+# control characters other than tab and line breaks: XML can't hold them, so one in a name made
+# every Excel export with that name fail and 1C refuse the whole file
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def printable(text: str) -> str:
+    """The text without the control characters Excel and XML files can't hold."""
+    return _CONTROL.sub("", text)

@@ -58,6 +58,10 @@ from app.schemas.product import CategoryIn, ProductIn, ProductPatch
 MAX_BYTES = 5 * 1024 * 1024
 # unpacked, an .xlsx is XML many times its size; a small file that unpacks huge is a zip bomb
 MAX_UNPACKED = 100 * 1024 * 1024
+# columns read from each row, the rest ignored: a customer or product list has a few dozen. A
+# read-only sheet pads every row out to its last cell, so one cell in column XFD made each row
+# 16384 cells, and 5000 such rows (a file of a few KB) ran the server out of memory
+MAX_COLUMNS = 100
 
 # our field -> its header key in app/core/xlsx.py (the template's headers, in three languages)
 FIELDS = {
@@ -162,7 +166,10 @@ def _wordy(cell: str | None) -> bool:
 
 
 def read_sheet(data: bytes, kind: str) -> Sheet:
-    """The first sheet's rows, below its header row, and a guess of which column is which."""
+    """The first sheet's rows, below its header row, and a guess of which column is which.
+
+    Slow on a big file (seconds of parsing): call it in a thread, not on the event loop.
+    """
     try:
         unpacked = sum(i.file_size for i in zipfile.ZipFile(BytesIO(data)).infolist())
     except zipfile.BadZipFile:  # an old .xls, a CSV, anything else
@@ -176,7 +183,9 @@ def read_sheet(data: bytes, kind: str) -> Sheet:
     ws = wb.worksheets[0]
     ws.reset_dimensions()  # 1C and others write wrong sizes; read what's there
     rows: list[tuple[int, list[str | None]]] = []
-    for n, values in enumerate(ws.iter_rows(values_only=True), start=1):
+    for n, values in enumerate(
+        ws.iter_rows(max_col=MAX_COLUMNS, values_only=True), start=1
+    ):
         cells = [_text(v) for v in values]
         while cells and cells[-1] is None:
             cells.pop()

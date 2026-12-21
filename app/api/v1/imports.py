@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, allowed
 from app.core.database import SessionDep
@@ -24,7 +25,8 @@ async def _read(request: Request, kind: str) -> Sheet:
         data += chunk
         if len(data) > MAX_BYTES:
             raise HTTPException(413, "The file is over 5 MB")
-    return read_sheet(bytes(data), kind)
+    # in a thread: parsing a 5 MB workbook takes seconds, and every other request would wait
+    return await run_in_threadpool(read_sheet, bytes(data), kind)
 
 
 def _template(kind: str, lang: str):

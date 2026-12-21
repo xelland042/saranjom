@@ -19,6 +19,11 @@ rsync -az --delete --chown=root:root "$tmp/frontend/dist/" "$host:$dir/site/"
 # the server's own .env and the site just sent are excluded, so --delete leaves them alone
 rsync -az --delete --chown=root:root --exclude /.env --exclude /site --exclude /frontend --exclude /docs \
     --exclude /.github "$tmp/" "$host:$dir/"
+# a dump first, while the old code still runs: a migration that goes wrong would otherwise leave
+# only last night's, and a day of orders and payments with it. None on the first deploy (no
+# database yet)
+ssh "$host" "cd $dir && if [ -n \"\$(docker compose -f docker-compose.prod.yml ps -q db)\" ]; then \
+    scripts/backup.sh pre-deploy; fi"
 # migrations run first (the migrate service), then the API restarts on the new code. Caddy is
 # restarted because a running container keeps reading the Caddyfile it started with
 ssh "$host" "cd $dir && docker compose -f docker-compose.prod.yml up -d --build --remove-orphans \

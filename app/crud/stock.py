@@ -476,6 +476,7 @@ class StockManager:
         """Brings these products to these quantities in a warehouse (an Excel import, a stock
         count): a receipt for what's missing and a write-off for what's over, never an edit.
         """
+        await self._lock_for_count(warehouse_id)
         have = await self.balances(list(wanted), warehouse_id)
         diffs = {
             pid: q - have.get(pid, {}).get(warehouse_id, Decimal(0))
@@ -508,6 +509,7 @@ class StockManager:
         """Of these products, those whose stock is no longer what the person saw: product id ->
         what it is now. A count typed against old numbers would post the wrong differences.
         """
+        await self._lock_for_count(warehouse_id)
         have = await self.balances(list(expected), warehouse_id)
         now = {pid: have.get(pid, {}).get(warehouse_id, ZERO) for pid in expected}
         return {pid: q for pid, q in now.items() if q != expected[pid]}
@@ -554,6 +556,16 @@ class StockManager:
         ids = {line.product_id for line in doc.lines}
         rows = await self.session.scalars(select(Product).where(Product.id.in_(ids)))
         return {p.id: p for p in rows}
+
+    async def _lock_for_count(self, warehouse_id: int) -> None:
+        """One count or stock import per warehouse at a time, until the transaction ends. Both
+        post the difference from the balance they read: a count sent twice (a double click, a
+        retry) would otherwise write off the same shortage twice. The second one waits, then
+        reads the balance the first left (each statement sees what is committed by then).
+        """
+        await self.session.execute(
+            select(Warehouse.id).where(Warehouse.id == warehouse_id).with_for_update()
+        )
 
     async def next_number(self, kind: str) -> int:
         stmt = insert(DocumentCounter).values(
